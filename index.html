@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>uri12</title>
+  <link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0f172a" />
+
+<style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      justify-content: center;
+   min-height: 100vh;
+    }
+    .app {
+      width: 100%;
+      max-width: 480px;
+      background: #1e293b;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    header {
+      padding: 14px 18px;
+      background: #0f172a;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header h1 { margin: 0; font-size: 1.2rem; }
+    .card {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 24px;
+    }
+    input, button {
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid #475569;
+      font-size: 1rem;
+    }
+    input {
+      background: #0f172a;
+      color: #fff;
+      width: 100%;
+    }
+    button {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button.secondary { background: #334155; }
+    button.danger { background: #dc2626; padding: 6px 12px; font-size: 0.85rem; }
+    .messages {
+      flex: 1;
+      padding: 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .msg {
+      background: #334155;
+      padding: 10px 14px;
+      border-radius: 12px;
+      max-width: 85%;
+      word-break: break-word;
+    }
+    .msg.mine {
+      background: #2563eb;
+      align-self: flex-start;
+    }
+    .msg small {
+      display: block;
+      opacity: 0.75;
+      font-size: 0.75rem;
+      margin-bottom: 4px;
+    }
+    .composer {
+      display: flex;
+      gap: 8px;
+      padding: 12px;
+      background: #0f172a;
+      border-top: 1px solid #334155;
+    }
+    .status { font-size: 0.9rem; color: #fca5a5; min-height: 20px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>uri12</h1>
+      <button id="logoutBtn" class="danger hidden" onclick="logout()">خروج</button>
+    </header>
+
+    <!-- شاشة تسجيل الدخول / إنشاء حساب -->
+    <div id="authView" class="card">
+      <h2 style="margin:0 0 6px;">تسجيل الدخول</h2>
+      <input id="emailInput" type="email" placeholder="البريد الإلكتروني" />
+      <input id="passwordInput" type="password" placeholder="كلمة المرور (6 أحرف فأكثر)" />
+      <button onclick="login()">دخول</button>
+      <button class="secondary" onclick="signup()">إنشاء حساب جديد</button>
+      <div id="authError" class="status"></div>
+    </div>
+
+    <!-- شاشة الدردشة -->
+    <div id="chatView" class="hidden" style="display:flex; flex-direction:column; flex:1;">
+      <div id="messagesList" class="messages"></div>
+      <div class="composer">
+        <input id="msgInput" type="text" placeholder="اكتب رسالتك..." onkeydown="if(event.key==='Enter') sendMessage()" />
+        <button onclick="sendMessage()">إرسال</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase Compat SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+  <script>
+    // استبدل بيانات firebaseConfig ببيانات مشروعك من Firebase Console
+const firebaseConfig = {apiKey: "AIzaSyCGKfIU2jEhoGAgjjx4AO0alqgsKoGXPNg",
+      authDomain: "uri12-cb24f.firebaseapp.com",
+      projectId: "uri12-cb24f",
+      storageBucket: "uri12-cb24f.appspot.com",
+      messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+      appId: "YOUR_APP_ID"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+
+    const authView = document.getElementById("authView");
+    const chatView = document.getElementById("chatView");
+    const logoutBtn = document.getElementById("logoutBtn");
+    const authError = document.getElementById("authError");
+    const messagesList = document.getElementById("messagesList");
+
+    let unsubscribeMessages = null;
+
+    function showError(msg) {
+      authError.textContent = msg || "";
+    }
+
+    async function login() {
+      showError("");
+      const email = document.getElementById("emailInput").value.trim();
+      const password = document.getElementById("passwordInput").value;
+      try {
+        await auth.signInWithEmailAndPassword(email, password);
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    async function signup() {
+      showError("");
+      const email = document.getElementById("emailInput").value.trim();
+      const password = document.getElementById("passwordInput").value;
+      try {
+        await auth.createUserWithEmailAndPassword(email, password);
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    async function logout() {
+      if (unsubscribeMessages) unsubscribeMessages();
+      await auth.signOut();
+    }
+
+    async function sendMessage() {
+      const input = document.getElementById("msgInput");
+      const text = input.value.trim();
+      const user = auth.currentUser;
+      if (!text || !user) return;
+      input.value = "";
+      await db.collection("messages").add({
+        text,
+        uid: user.uid,
+        email: user.email,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+    }
+
+    function listenMessages(currentUid) {
+      if (unsubscribeMessages) unsubscribeMessages();
+      unsubscribeMessages = db
+        .collection("messages")
+        .orderBy("createdAt", "asc")
+        .onSnapshot((snapshot) => {
+          messagesList.innerHTML = "";
+          snapshot.forEach((doc) => {
+            const m = doc.data();
+            const div = document.createElement("div");
+            div.className = "msg" + (m.uid === currentUid ? " mine" : "");
+            div.innerHTML = `<small>${m.email || "مستخدم"}</small>${escapeHtml(m.text || "")}`;
+            messagesList.appendChild(div);
+          });
+          messagesList.scrollTop = messagesList.scrollHeight;
+        });
+    }
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    auth.onAuthStateChanged((user) => {
+      if (user) {
+        authView.classList.add("hidden");
+        chatView.classList.remove("hidden");
+        logoutBtn.classList.remove("hidden");
+        listenMessages(user.uid);
+      } else {
+        authView.classList.remove("hidden");
+        chatView.classList.add("hidden");
+        logoutBtn.classList.add("hidden");
+        messagesList.innerHTML = "";
+      }
+    });
+  </script>
+</body>
+</html>
